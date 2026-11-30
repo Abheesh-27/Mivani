@@ -1,0 +1,22 @@
+# Starts with NO keys (demo mode). To go live, copy .env.example to .env and add SARVAM_API_KEY.
+# GEMINI_API_KEY is optional: Sarvam alone covers speech in, translation, speech out and the report.
+services:
+  mivani:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      LLM_PROVIDER: "${LLM_PROVIDER:-auto}"
+      # Voice: empty values use the recommended voice for each language.
+      SARVAM_TTS_SPEAKER: "${SARVAM_TTS_SPEAKER:-}"
+      SARVAM_TTS_PACE: "${SARVAM_TTS_PACE:-0.95}"
+      SARVAM_TTS_PITCH: "${SARVAM_TTS_PITCH:-0.03}"
+      SARVAM_TTS_TEMPERATURE: "${SARVAM_TTS_TEMPERATURE:-0.55}"
+      SARVAM_STT_MODEL: "${SARVAM_STT_MODEL:-saaras:v4}"
+      SARVAM_STT_FALLBACK_MODEL: "${SARVAM_STT_FALLBACK_MODEL:-saaras:v3}"
+      SARVAM_TRANSLATE_MODEL: "${SARVAM_TRANSLATE_MODEL:-mayura:v1}"
+      SARVAM_TRANSLATE_MODE: "${SARVAM_TRANSLATE_MODE:-modern-colloquial}"
+      ALLOW_DEMO_FALLBACK: "${ALLOW_DEMO_FALLBACK:-}"
+    restart: unless-stopped
