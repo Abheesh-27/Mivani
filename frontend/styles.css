@@ -732,7 +732,7 @@ textarea.type-input { min-height: 104px; resize: vertical; line-height: 1.55; }
   line-height: 1.45;
   color: var(--ink-soft);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 2; 
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

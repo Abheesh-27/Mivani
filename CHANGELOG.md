@@ -1,6 +1,35 @@
 # What changed in this build
 
-Everything below was rewritten or fixed in direct response to the last round of feedback.
+## The app was not working: the page was loaded twice
+- `frontend/index.html` contained the whole document twice (two `<!DOCTYPE html>` blocks,
+  two sets of `<script>` tags). The browser therefore ran `app.js` and `voice.js` twice,
+  so every tap was handled twice:
+  - the patient's mic started and stopped in the same tap;
+  - one language tap created two sessions and answers could land in the wrong one,
+    so the doctor's waiting room stayed empty;
+  - a typed answer advanced two questions, and `/finish` was never sent.
+- The page is now a single document. One tap = one action, one session, one `/finish`,
+  and the patient appears in the doctor's queue.
+- `backend/tests/test_service.py` now fails if `index.html` ever contains a second
+  document or loads any script twice.
+
+## Answers that need no translation
+- A number, a name or "3 days" is no longer sent for translation. It used to come back
+  as the literal text "Translation unavailable" on the doctor's screen, because digits
+  have no script to translate.
+- Age, gender, duration and name are read from the patient's own words when the English
+  translation is missing, so the doctor sees 34, not "Translation unavailable".
+
+## Doctor's screen
+- The patient card header shows the patient's name. It read "Unnamed patient" because the
+  name lives under `profile`, not at the top level of the record.
+
+## Demo mode shows the whole story
+- "Use a sample consultation" with no API key now returns the hand-written sample report,
+  which has the pre-reviewed Telugu/Tamil/Odia/Marathi/Malayalam/Kannada lines. Before,
+  the rule parser re-split the sample sentence, so the patient screen showed English
+  lines marked ENGLISH.
+
 
 ## Home screen
 - Rebuilt from scratch (`frontend/app.js`, `frontend/styles.css`) — no leftover markup from the broken version.

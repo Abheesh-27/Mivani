@@ -178,27 +178,36 @@ def create_session(language: str) -> dict:
 
 
 def _normalise(key: str, native: str, english: str) -> dict:
-    """Turn one raw answer into the field the doctor sees."""
+    """Turn one raw answer into the field the doctor sees.
+
+    The English text is preferred, but a number, a gender word or a duration is
+    read straight from the patient's own words when the translation failed, so a
+    missing translation never turns "34" into "Translation unavailable".
+    """
     english = _s(english)
     native = _s(native)
+    source = english or native
     out = {"native": native, "english": english, "translated": bool(english)}
     if key == "name":
         native_name, english_name_text = intake.clean_name(english, native)
         out.update(
             name_native=native_name,
-            value=english_name_text if english else "Translation unavailable",
+            value=english_name_text or native_name or "Translation unavailable",
         )
     elif key == "age":
-        out["value"] = intake.parse_age(english) or (
+        out["value"] = intake.parse_age(source) or (
             _capitalise(english) if english else "Translation unavailable"
         )
     elif key == "gender":
-        out["value"] = intake.parse_gender(english) or (
+        out["value"] = intake.parse_gender(source) or (
             _capitalise(english) if english else "Translation unavailable"
         )
     elif key == "duration":
+        readable = bool(source) and (
+            source.isascii() or any(ch.isdigit() for ch in source)
+        )
         out["value"] = (
-            intake.parse_duration(english) if english else "Translation unavailable"
+            intake.parse_duration(source) if readable else "Translation unavailable"
         )
     else:
         out["value"] = _capitalise(english) if english else "Translation unavailable"
@@ -208,6 +217,19 @@ def _normalise(key: str, native: str, english: str) -> dict:
 # Q&A that need no translation: the answer is read straight from the patient's
 # own words. Skipping the round trip is the single biggest speed-up in intake.
 _NO_TRANSLATE = set()
+
+
+def _needs_translation(text: str, lang: str) -> bool:
+    """Only text in the patient's script has to be translated.
+
+    "34", "3 days" and "Abheesh" are the same in every language, so they are kept
+    as they are instead of being sent off and coming back as an error.
+    """
+    if not text or lang == "en":
+        return False
+    if not any(ch.isalpha() for ch in text):
+        return False
+    return has_native_script(text, lang, 0.3)
 
 
 async def record_answer(
@@ -246,10 +268,10 @@ async def record_answer(
                     "reason": "empty",
                     "message": "I could not hear that. Please tap the mic and say it again.",
                 }
-            if lang == "en":
-                english = native
-            elif key in _NO_TRANSLATE:
-                english = ""  # parsed locally from the patient's own word
+            if lang == "en" or key in _NO_TRANSLATE:
+                english = native if lang == "en" else ""
+            elif not _needs_translation(native, lang):
+                english = native  # digits or a name: nothing to translate
             else:
                 try:
                     english = strip_control(await translate_text(native, lang, "en"))
@@ -332,7 +354,7 @@ async def record_text(sid: str, index: int, text: str) -> dict:
     lang = s["language"]
     key = intake.QUESTION_KEYS[index]
     native, english, translated = text, text, True
-    if key not in _NO_TRANSLATE and lang != "en" and has_native_script(text, lang, 0.3):
+    if key not in _NO_TRANSLATE and _needs_translation(text, lang):
         try:
             english = strip_control(await translate_text(text, lang, "en"))
         except RuntimeError:
@@ -471,9 +493,25 @@ def queue() -> list:
     return [_summary(s) for s in items[:20]]
 
 
+def _is_sample_consultation(text: str) -> bool:
+    """True when the doctor used the built-in sample, so demo mode can show it well."""
+
+    def flat(value: str) -> str:
+        return " ".join(
+            "".join(ch.lower() if ch.isalnum() else " " for ch in value or "").split()
+        )
+
+    sample = flat(demo_data.SAMPLE_DOCTOR_TRANSCRIPT)
+    return bool(sample) and flat(text) == sample
+
+
 async def _analyze(s: dict, transcript: str) -> tuple:
     """transcript -> (report, note). The model first, the careful parser second."""
     if config.llm_provider() == "offline":
+        # The sample consultation has a hand-written report and translations, so
+        # demo mode shows the whole flow instead of a half-translated one.
+        if _is_sample_consultation(transcript):
+            return _sample_report(), ""
         return llm.clean_report(intake.structure_offline(transcript)), ""
     try:
         return await asyncio.wait_for(

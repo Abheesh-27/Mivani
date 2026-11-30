@@ -10,7 +10,10 @@
  */
 (function () {
   "use strict";
-
+  /* Boot once only. If index.html ever loads this file twice, the second copy
+     must not start a second copy of the app: two apps means two voices. */
+  if (window.MIVANI_APP_BOOTED) return;
+  window.MIVANI_APP_BOOTED = true;
   var root = document.getElementById("app");
   var LANGS = window.LANGS;
   var STR = window.STR;
@@ -194,7 +197,8 @@
 
   function nameOf(p) {
     if (!p) return "Unnamed patient";
-    return p.name || p.name_native || "Unnamed patient";
+    var prof = p.profile || {};
+    return prof.name || prof.name_native || p.name || p.name_native || "Unnamed patient";
   }
 
   function metaOf(p) {
