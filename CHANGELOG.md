@@ -2,6 +2,13 @@
 
 Everything below was rewritten or fixed in direct response to the last round of feedback.
 
+## Tapping a language always lands on the first question
+
+- `frontend/index.html` shipped the whole document twice — two `<html>` blocks, eight `<script>` tags, two `#app` divs. Every script ran twice, so each language tap created two sessions and two competing copies of the screen state. It is one document again.
+- Picking a language now sets the screen and draws it before touching audio. `Voice.unlock()`, the greeting prefetch and the spoken question are each wrapped, so a blocked `AudioContext` or a failed TTS lookup can no longer leave the patient sitting on the language screen.
+- The click router runs every action through a `try/catch`, and `render()` falls back to the home screen with a toast if a screen throws while drawing. A broken action used to be silent; now it says what happened.
+- `?v=` on every asset is bumped to `20261130b`, and `/`, `.html`, `.js` and `.css` are served `Cache-Control: no-cache, must-revalidate`. Before this, `StaticFiles` sent no cache header at all, so Chrome could keep running an old `app.js` against new markup for hours — which looks exactly like a tap that does nothing.
+
 ## Home screen
 - Rebuilt from scratch (`frontend/app.js`, `frontend/styles.css`) — no leftover markup from the broken version.
 - Six languages as large, tappable cards with the native name, English name and a spoken sample line.

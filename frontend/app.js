@@ -210,12 +210,25 @@
 
   function render() {
     var html;
-    switch (S.screen) {
-      case "intake": html = viewIntake(); break;
-      case "wait": html = viewWait(); break;
-      case "advice": html = viewAdvice(); break;
-      case "doctor": html = viewDoctor(); break;
-      default: html = viewHome();
+    try {
+      switch (S.screen) {
+        case "intake": html = viewIntake(); break;
+        case "wait": html = viewWait(); break;
+        case "advice": html = viewAdvice(); break;
+        case "doctor": html = viewDoctor(); break;
+        default: html = viewHome();
+      }
+    } catch (err) {
+      /* A screen that cannot be drawn must say so, never leave the old one up:
+         that is what makes a tap look like it did nothing at all. */
+      console.error("Could not draw the " + S.screen + " screen:", err);
+      try { toast("Something went wrong on this screen."); } catch (e) {}
+      S.screen = "home";
+      S.lang = null;
+      S.sid = null;
+      try { html = viewHome(); } catch (e) {
+        html = '<main class="stage center"><p class="error-note">Something went wrong. Please reload the page.</p></main>';
+      }
     }
     root.innerHTML = html;
     if (S.screen === "doctor" && S.doc.state === "recording") {
@@ -661,12 +674,14 @@
 
   function pickLanguage(code) {
     if (!LANGS[code]) return;
-    Voice.unlock();
-    stopEverything();
-    clearTimers();
+
+    /* State first, then the screen, and only then anything that can fail.
+       Audio is a nice-to-have: a blocked AudioContext, a missing voice or a slow
+       TTS lookup must never leave the patient stranded on the language screen. */
     S.lang = code;
     S.sid = null;
     S.index = 0;
+    S.steps = QUESTION_KEYS.slice();
     S.lastHeard = "";
     S.intakeState = "ready";
     S.intakeNote = "";
@@ -674,12 +689,22 @@
     S.typeOpen = false;
     S.typeText = "";
     S.advice = null;
-    S.screen = "intake";
     S.speakToken = { cancelled: false };
+    S.screen = "intake";
+
+    try { stopEverything(); } catch (e) { console.warn("Could not stop audio:", e); }
+    try { clearTimers(); } catch (e) { console.warn("Could not clear timers:", e); }
+    try { Voice.unlock(); } catch (e) { /* autoplay unlock is optional */ }
+
     render();
 
-    var first = questionFor(S.steps[0]);
-    Voice.prefetch([t("greeting"), first], code);
+    var first = "";
+    try {
+      first = questionFor(S.steps[0]);
+      Voice.prefetch([t("greeting"), first], code);
+    } catch (e) {
+      console.warn("Could not prefetch the greeting:", e);
+    }
 
     api("/api/session", {
       method: "POST",
@@ -688,15 +713,21 @@
     }, 20000).then(function (data) {
       S.sid = data.id;
       if (Array.isArray(data.steps) && data.steps.length) S.steps = data.steps;
-      var texts = [t("greeting")];
-      S.steps.forEach(function (k) { texts.push(questionFor(k)); });
-      Voice.prefetch(texts, code);
-      renderQuestionAudio();
-      var token = S.speakToken;
-      Voice.speak(t("greeting"), code).then(function () {
-        if (token.cancelled) return;
-        return Voice.speak(questionFor(S.steps[S.index]), code);
-      });
+      if (S.screen !== "intake" || S.lang !== code) return;   // the patient moved on
+      render();                                               // steps may have changed
+      try {
+        var texts = [t("greeting")];
+        S.steps.forEach(function (k) { texts.push(questionFor(k)); });
+        Voice.prefetch(texts, code);
+        renderQuestionAudio();
+        var token = S.speakToken;
+        Voice.speak(t("greeting"), code).then(function () {
+          if (token.cancelled) return;
+          return Voice.speak(questionFor(S.steps[S.index]), code);
+        });
+      } catch (e) {
+        console.warn("Could not speak the first question:", e);
+      }
     }).catch(function (err) {
       console.warn("Could not start the session:", err);
       S.intakeError = pmsg("generic");
@@ -1270,10 +1301,21 @@
   /* --------------------------------------------------------------- click router */
 
   document.addEventListener("click", function (ev) {
-    var el = ev.target.closest("[data-act]");
+    var el = ev.target && ev.target.closest ? ev.target.closest("[data-act]") : null;
     if (!el) return;
     var act = el.getAttribute("data-act");
 
+    /* One bad action must never take the rest of the screen down with it:
+       a thrown error here used to leave the patient on the same page forever. */
+    try {
+      handleAction(act, el, ev);
+    } catch (err) {
+      console.error('Action "' + act + '" failed:', err);
+      toast("Something went wrong. Please tap again.");
+    }
+  });
+
+  function handleAction(act, el, ev) {
     if (act === "lang") { ev.preventDefault(); pickLanguage(el.getAttribute("data-lang")); return; }
     if (act === "doctor") { ev.preventDefault(); enterDoctor(); return; }
     if (act === "patient-view") { ev.preventDefault(); leaveDoctor(); return; }
@@ -1368,7 +1410,7 @@
     }
     if (act === "reedit") { S.doc.sent = false; render(); return; }
     if (act === "next") { nextPatient(); return; }
-  });
+  }
 
   function focusLast(sel) {
     var all = document.querySelectorAll(sel);
@@ -1434,6 +1476,11 @@
   /* --------------------------------------------------------------------- boot */
 
   function boot() {
+    /* Surface a broken script instead of leaving a page that silently ignores taps. */
+    window.addEventListener("error", function (ev) {
+      try { toast("Error: " + (ev.message || "a script failed to run")); } catch (e) {}
+    });
+
     api("/api/health", {}, 12000).then(function (h) {
       S.health = h;
       if (S.screen === "home") render();

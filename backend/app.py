@@ -182,5 +182,21 @@ async def tts_post(body: TtsPayload):
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.middleware("http")
+async def revalidate_frontend(request, call_next):
+    """Never let a browser keep an edited app.js/voice.js.
+
+    StaticFiles sends no Cache-Control, so Chrome is free to reuse a cached copy
+    for hours. A stale script paired with fresh markup is how "tap a language and
+    nothing happens" bugs appear; revalidating each load costs one 304.
+    """
+    response = await call_next(request)
+    path = request.url.path
+    ext = path.rsplit(".", 1)[-1].lower() if "." in path.rsplit("/", 1)[-1] else ""
+    if not path.startswith("/api/") and ext in {"", "html", "js", "css"}:
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 # Plain HTML/JS/CSS, no build step. Mounted last so /api/* wins.
 app.mount("/", StaticFiles(directory=str(config.FRONTEND_DIR), html=True), name="frontend")
